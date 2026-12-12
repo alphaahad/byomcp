@@ -6,7 +6,7 @@
 
 | | |
 |---|---|
-| **Live app** | https://byomcp.vercel.app (each reviewer gets their own passcode and workspace) |
+| **Live app** | https://byomcp.vercel.app (create an account: you get your own workspace straight away) |
 | **Walkthrough video** | [docs/media/walkthrough.mp4](docs/media/walkthrough.mp4): a narrated, captioned 3-minute tour, recorded on the live site |
 | **Built for** | UnleashX: its AI employees act through MCP "apps", and every app without one is engineering work today |
 
@@ -28,7 +28,7 @@ The people who feel that gap are in CS and ops. They know the app and have an ac
 
 ## Try it in 3 minutes
 
-1. Open https://byomcp.vercel.app and sign in with the passcode you were sent. Each passcode opens its own empty workspace.
+1. Open https://byomcp.vercel.app and **create an account** (a username and a password). You're signed straight in to your own empty workspace.
 2. **Try the sample first** (no account needed). It imports a public API and connects it. BYOMCP runs a safe read straight away, so the action is already marked Tested.
 3. Under **What should your AI employee do?**, tick **Browse the pet shop** and **Add new pets**, then **Turn these on**.
 4. **Publish** tab: you get an MCP address and a token (shown once). **Copy setup**, plus three steps for UnleashX.
@@ -48,7 +48,7 @@ Then try a real catalog app, such as **Zendesk**: 675 actions read with no AI, p
 | **Test** | **Talk to it** (an AI employee using the real tools, with every step shown) and a form-based console; raw MCP messages are there for engineers. | [Talk to it](docs/media/05-talk.png) |
 | **Stay in control** | An approvals inbox (runs exactly once, expires after 24 hours, optional email alerts), an activity log with secrets hidden, health with "Needs reconnect", and a Setup panel on every page that always shows the next step. | [Approvals](docs/media/06-approvals.png) · [Activity](docs/media/07-activity.png) |
 
-Around that: **one workspace per passcode** (the owner gets a Usage page across all workspaces, with a drill-down per workspace, and can revoke any of them), Light/Dark/Auto themes, phone layouts, and keyboard and screen-reader support.
+Around that: **self-serve accounts with one workspace each** (the owner gets a Usage page across all workspaces, with a drill-down per workspace, and can revoke any of them), Light/Dark/Auto themes, phone layouts, and keyboard and screen-reader support.
 
 ## Where AI is used (and where it isn't)
 
@@ -94,7 +94,7 @@ The full log, with what was rejected and why, is in [docs/DECISIONS.md](docs/DEC
 4. **Start from the app's name.** Non-technical users don't know where API docs live, so the catalog does. Every catalog entry must pass a real import in the integration tests before it ships.
 5. **Jobs, not endpoints.** Zendesk has 675 actions; models choose badly from hundreds of tools, and people can't review them. Large APIs start with nothing on, and jobs turn on exactly what's needed.
 6. **Save = check.** Connecting runs a safe read immediately, so "is it working?" is answered at the moment people care.
-7. **One workspace per passcode.** Reviewers don't see each other's data, and the owner sees per-person usage. The isolation boundary is a single set of ownership checks, with an integration test.
+7. **Self-serve accounts, one workspace each.** Anyone can create an account and start at once; people don't see each other's data, and the owner sees per-person usage. The isolation boundary is a single set of ownership checks, with an integration test.
 8. **Honest limits are written down:** the test chat is the one place app data reaches the AI, which is why it's opt-in and labelled. Zendesk OAuth works for the registered account only. Free-tier email delivers only to the owner until a domain is verified.
 
 ## Security
@@ -105,8 +105,8 @@ Designed in from the first slice, then checked by an independent full-code revie
 - **Outbound requests (SSRF):** https only. Private, link-local, IPv6-mapped, NAT64, 6to4 and Teredo addresses are blocked, and the IP is checked at connect time, which also defeats DNS rebinding. Every redirect is re-checked, credentials are dropped when a redirect crosses hosts, and size and time limits apply. Path values can't escape the app's base path.
 - **Untrusted docs:** doc content is treated as data, never instructions. All LLM output is validated with Zod; risk comes from rules, never from the model.
 - **Access:**
-  - **Workspaces:** each passcode opens one workspace. Every page, action and route checks that the app belongs to the signed-in workspace; another workspace's app gets the same answer as a missing one.
-  - **Passcodes and sign-in:** guest passcodes have 100 random bits and are stored as hashes. Failed sign-ins are rate-limited per client.
+  - **Workspaces:** each account (or older shared passcode) opens one workspace. Every page, action and route checks that the app belongs to the signed-in workspace; another workspace's app gets the same answer as a missing one.
+  - **Accounts and sign-in:** passwords (10+ characters) are hashed with scrypt and never stored or logged; sign-in errors don't reveal whether a username exists. Failed sign-ins are rate-limited per client, new accounts are capped per network, and a password change or reset signs the account out everywhere. Older shared passcodes (100 random bits, stored as hashes) still work as a fallback.
   - **Session cookie:** HMAC-signed and httpOnly, and it names its workspace. Revoking a workspace signs it out and stops its MCP servers.
 - **MCP tokens:** random, shown once, stored as SHA-256 hashes, rotatable, one per app. Putting the token in the URL is opt-in and labelled less secure. There's a per-app call-rate limit and a cap on pending approvals.
 - **Abuse limits for a public demo:** guests get AI imports (20 a day), test messages (30 a day) and apps (25), enforced in a way that parallel requests can't bypass.
@@ -127,7 +127,7 @@ Designed in from the first slice, then checked by an independent full-code revie
 
 ## Known limitations
 
-- **Accounts:** sign-in is by passcode, one workspace each. There are no user accounts, teams or roles (who may publish or approve) yet.
+- **Accounts:** one person per workspace. There's no email, so no self-serve password reset (the owner can reset one), and no teams or roles (who may publish or approve) yet.
 - **OAuth:** "Connect with Zendesk" works for the Zendesk account the OAuth client is registered in. Other accounts use guided API tokens until Zendesk approves a global client. Other providers aren't wired yet; the provider definition is reusable.
 - **Catalog:** 27 apps plus the sample, chosen to show the pipeline across many API styles. Most also appear in UnleashX's own docs; Zendesk, BambooHR and Kaleyra don't. Stripe, Mailchimp and Instantly use trimmed copies of their official specs (over or at the 5 MB limit); Freshdesk, WooCommerce, Databricks, GREEN-API and Kaleyra publish no usable OpenAPI file, so BYOMCP serves a small one written from their docs (labelled as such). GREEN-API's token lives in the URL path: the runtime fills it in and hides it from the AI employee and the logs. Not yet: monday.com (GraphQL only). Google, Microsoft, Meta, Zoho and other OAuth-only apps need BYOMCP registered and approved with each vendor.
 - **Email alerts:** need a Resend key, and a verified domain to reach anyone other than the owner.
@@ -152,13 +152,14 @@ npm run db:migrate
 npm run dev                  # http://localhost:3000
 ```
 
-Generate `CREDENTIALS_ENCRYPTION_KEY` with `openssl rand -base64 32`. `APP_PASSCODE` opens the owner workspace.
+Generate `CREDENTIALS_ENCRYPTION_KEY` with `openssl rand -base64 32`. `APP_PASSCODE` opens the owner workspace until you give it a username and password with `node scripts/set-owner-login.mts`.
 
 | Command | What it does |
 |---|---|
 | `npm run check` | Typecheck, lint and unit tests (what CI runs) |
 | `RUN_INTEGRATION=1 MCP_BASE_URL=<deployed URL> npx vitest run integration` | Integration suites: real network, database and AI. They clean up after themselves. |
-| `node scripts/create-workspaces.mts 3` | Create guest workspaces. Passcodes go to a gitignored local file. |
+| `node scripts/set-owner-login.mts` | Give the owner workspace a username and password (asked in the terminal, never stored in plain text). |
+| `node scripts/create-workspaces.mts 3` | Create passcode workspaces (the older fallback). Passcodes go to a gitignored local file. |
 | `BASE_URL=… DEMO_PASSCODE=… FFMPEG=… node scripts/record-walkthrough.mts` | Re-record the walkthrough video: Playwright drives Edge, Gemini text-to-speech narrates each caption, and ffmpeg mixes in the voice |
 
 **Stack:**

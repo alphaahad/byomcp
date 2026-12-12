@@ -6,7 +6,7 @@ import { countPending } from "@/server/approvals/approvals";
 import { requireWorkspace } from "@/server/auth/guard";
 import { listConnectors } from "@/server/connectors/queries";
 import { totalAiSpend } from "@/server/connectors/setup-state";
-import { IconBell, IconBook, IconChart, IconHome, IconInbox, IconLogout, IconMenu, IconPlus, IconUsers } from "./icons";
+import { IconBell, IconBook, IconChart, IconHome, IconInbox, IconLogout, IconMenu, IconPlus, IconShield, IconUsers } from "./icons";
 import { NavLink } from "./nav-link";
 import { ThemeToggle } from "./theme-toggle";
 import { Monogram, formatUsd } from "./ui";
@@ -116,6 +116,9 @@ function SidebarContent() {
         </NavLink>
         <NavLink href="/how-it-works" match="/how-it-works">
           <IconBook size={18} className="text-signal" /> How it works
+        </NavLink>
+        <NavLink href="/account" match="/account">
+          <IconShield size={18} className="text-signal" /> Account
         </NavLink>
         <Suspense fallback={null}>
           <OwnerLinks />

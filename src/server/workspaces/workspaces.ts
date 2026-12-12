@@ -1,6 +1,6 @@
 import "server-only";
 /**
- * Workspaces: one per passcode. Apps belong to exactly one workspace; every
+ * Workspaces: one per account (username and password) or legacy passcode. Apps belong to exactly one workspace; every
  * other table is reached through an app, so scoping apps scopes everything.
  */
 import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
@@ -14,6 +14,26 @@ export type Workspace = { id: string; label: string; isOwner: boolean };
 export const GUEST_AI_IMPORTS_PER_DAY = 20;
 /** Apps a guest workspace can hold (keeps a shared demo database bounded). */
 export const GUEST_MAX_APPS = 25;
+
+/**
+ * AI uses (AI imports plus test-chat messages) across ALL non-owner workspaces per rolling
+ * 24 hours. Anyone can create an account, so per-workspace limits alone can't protect the
+ * one shared Gemini key: 50 accounts x 20 imports would use up the free tier for everyone.
+ */
+export const SITE_GUEST_AI_PER_DAY = 150;
+export const SITE_AI_BUSY = "BYOMCP's shared AI allowance for today is used up. OpenAPI files don't use AI, so a link to one still works; or try again tomorrow.";
+
+/** AI imports and chat messages from every non-owner workspace in the last 24 hours. */
+export async function siteGuestAiUsesLastDay(): Promise<number> {
+  const rows = (await db().execute(sql`
+    select
+      (select count(*) from connector_versions v join connectors c on c.id = v.connector_id join workspaces w on w.id = c.workspace_id
+        where not w.is_owner and v.source_type in ('docs_url','text') and v.created_at > now() - interval '1 day')
+      + (select count(*) from chat_usage u join workspaces w on w.id = u.workspace_id
+        where not w.is_owner and u.created_at > now() - interval '1 day') as n
+  `)) as unknown as { rows: { n: unknown }[] };
+  return Number(rows.rows[0]?.n ?? 0);
+}
 
 export async function appCount(workspaceId: string): Promise<number> {
   const [{ n }] = await db().select({ n: sql<number>`count(*)::int` }).from(connectors).where(eq(connectors.workspaceId, workspaceId));
@@ -32,10 +52,14 @@ export async function ownerWorkspace(): Promise<Workspace> {
   return w;
 }
 
-/** Which workspace a passcode opens: the owner's (APP_PASSCODE) or a guest's (by hash). Null if none, or revoked. */
-export async function workspaceForPasscode(attempt: string, ownerPasscode: string): Promise<Workspace | null> {
+/**
+ * Which workspace a passcode opens (the fallback to username and password): a guest's (by hash),
+ * or the owner's (APP_PASSCODE) only until the owner has set a username and password.
+ * Null if none, or revoked.
+ */
+export async function workspaceForPasscode(attempt: string, ownerPasscode: string, ownerHasLogin: boolean): Promise<Workspace | null> {
   if (!attempt.trim()) return null;
-  if (passcodeMatches(attempt, ownerPasscode)) return ownerWorkspace();
+  if (passcodeMatches(attempt, ownerPasscode)) return ownerHasLogin ? null : ownerWorkspace();
   const [w] = await db()
     .select({ id: workspaces.id, label: workspaces.label, isOwner: workspaces.isOwner })
     .from(workspaces)
@@ -52,10 +76,10 @@ export async function recordSignIn(workspaceId: string) {
   ]);
 }
 
-/** A live (not revoked) workspace by id. */
-export async function activeWorkspace(workspaceId: string): Promise<Workspace | null> {
+/** A live (not revoked) workspace by id, with when its sessions were last invalidated. */
+export async function activeWorkspace(workspaceId: string): Promise<(Workspace & { sessionsValidAfter: Date | null }) | null> {
   const [w] = await db()
-    .select({ id: workspaces.id, label: workspaces.label, isOwner: workspaces.isOwner })
+    .select({ id: workspaces.id, label: workspaces.label, isOwner: workspaces.isOwner, sessionsValidAfter: workspaces.sessionsValidAfter })
     .from(workspaces)
     .where(and(eq(workspaces.id, workspaceId), isNull(workspaces.revokedAt)))
     .limit(1);
@@ -86,6 +110,7 @@ export async function listWorkspacesWithStats() {
     .select({
       id: workspaces.id,
       label: workspaces.label,
+      username: workspaces.username,
       isOwner: workspaces.isOwner,
       lastSignInAt: workspaces.lastSignInAt,
       revokedAt: workspaces.revokedAt,

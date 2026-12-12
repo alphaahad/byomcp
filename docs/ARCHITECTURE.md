@@ -6,7 +6,7 @@ Status: first draft complete (slices 0–7). Everything below is built and live.
 
 ```mermaid
 flowchart LR
-  U[User] --> P{proxy.ts<br/>passcode gate}
+  U[User] --> P{proxy.ts<br/>sign-in gate}
   P --> UI[Next.js UI]
   UI --> IMP[Import pipeline]
   IMP -->|OpenAPI| P1[Deterministic parser]
@@ -27,8 +27,8 @@ flowchart LR
 | `src/app/` | Routes and pages (App Router). |
 | `src/components/` | Shared UI: `app-shell` (sidebar + top bar), `app-tabs` (app header, tabs, Setup panel slot), `setup-panel`, `ui` (cards, tags, buttons), `icons`. |
 | `src/lib/` | Code shared by server and client. `ir.ts` is the Action IR contract. |
-| `src/server/` | Server-only code: `db/` (Drizzle schema + client), `auth/` (passcode session), `net/` (SSRF-guarded fetch), `import/` (OpenAPI and AI import → IR), `llm/` (provider interface, Gemini, prices), `connectors/` (queries, review rules, connection), `crypto/` (credential encryption), `runtime/` (executor, call log, Try it), `env.ts`. |
-| `src/proxy.ts` | Passcode gate for every route except `/login`, `/api/mcp/*` and static files. |
+| `src/server/` | Server-only code: `db/` (Drizzle schema + client), `auth/` (session, passwords, sign-in limits), `net/` (SSRF-guarded fetch), `import/` (OpenAPI and AI import → IR), `llm/` (provider interface, Gemini, prices), `connectors/` (queries, review rules, connection), `crypto/` (credential encryption), `runtime/` (executor, call log, Try it), `env.ts`. |
+| `src/proxy.ts` | Sign-in gate for every route except `/login`, `/signup`, `/api/mcp/*`, `/specs/*` and static files. |
 | `drizzle/` | Generated SQL migrations. |
 | `docs/` | SPEC, DESIGN, DECISIONS, this file. |
 
@@ -48,7 +48,7 @@ erDiagram
   connectors ||--o{ import_jobs : ""
 ```
 
-- **workspaces**: one per passcode. The owner signs in with `APP_PASSCODE`; guests' passcodes are stored as SHA-256 hashes. Revoked workspaces can't sign in or stay signed in.
+- **workspaces**: one per account (`username` + scrypt `password_hash`) or older passcode (SHA-256 `passcode_hash`). The owner signs in with a username once one is set (before that, `APP_PASSCODE`). `sessions_valid_after` signs out older sessions after a password change or reset. Revoked workspaces can't sign in or stay signed in.
 - **connectors**: one per app, in exactly one workspace (`workspace_id`); every other table is reached through an app, so that's the isolation boundary. Holds the confirmed `base_url`, auth type and where an API key goes.
 - **connector_versions**: every import creates a draft version; publishing marks it published and points `connectors.current_version_id` at it. Stores AI cost and tokens per import.
 - **actions**: the Action IR rows for a version, plus `enabled` and `requires_approval`. DB constraints enforce key format and "destructive always needs approval".
@@ -186,3 +186,16 @@ login ── recordSignIn: workspaces.last_sign_in_at + one sign_ins row (batch)
 ```
 
 `src/server/workspaces/usage.ts` reads metadata only (never inputs, results, payloads, credentials or tokens). New table: `sign_ins` (workspace, time).
+
+## Self-serve accounts
+
+```
+/signup ── signup (server action) ── createAccount: rules (src/lib/accounts.ts) · sign-up caps (5/network/hour, 300/day)
+           · scrypt hash (src/server/auth/password.ts) · insert workspace ── session cookie ── /
+/login  ── login ── signInWithPassword (same answer and similar time for unknown usernames) ── session cookie
+        └─ "Have a passcode?" ── loginWithPasscode ── workspaceForPasscode (owner passcode only until the owner has a login)
+guard.currentWorkspace ── cookie (signed, names the workspace, carries its issue time) ── refuse if issued before sessions_valid_after
+/account ── changePasswordAction ── new hash + sessions_valid_after = now ── fresh cookie for this browser
+/workspaces (owner) ── Reset password ── one-time password, shown once
+AI: per-workspace limits + SITE_GUEST_AI_PER_DAY across all non-owner workspaces (imports + chat messages)
+```

@@ -12,6 +12,7 @@ import { chatUsage } from "@/server/db/schema";
 import { LlmError, estimateCostUsd, getLlm, type ChatStep } from "@/server/llm";
 import { mcpUrl } from "@/server/origin";
 import { mintConsoleToken } from "@/server/publish/tokens";
+import { SITE_GUEST_AI_PER_DAY, siteGuestAiUsesLastDay } from "@/server/workspaces/workspaces";
 
 /** Messages a guest workspace can send per rolling 24 hours (one shared Gemini key). */
 export const GUEST_CHAT_PER_DAY = 30;
@@ -88,6 +89,9 @@ export async function talkToApp(input: {
   if (!input.workspace.isOwner && used >= GUEST_CHAT_PER_DAY) {
     return { ok: false, error: `This workspace has used its ${GUEST_CHAT_PER_DAY} test messages for today. The Run a tool form below still works, with no AI.` };
   }
+  if (!input.workspace.isOwner && (await siteGuestAiUsesLastDay()) >= SITE_GUEST_AI_PER_DAY) {
+    return { ok: false, error: "BYOMCP's shared AI allowance for today is used up. The Run a tool form below still works, with no AI." };
+  }
 
   const listed = await mcp(input.connectorId, "tools/list");
   if (listed.error) return { ok: false, error: `Couldn't load the app's tools (${listed.error}). Is it published?` };
@@ -114,6 +118,10 @@ export async function talkToApp(input: {
   if (!input.workspace.isOwner && (await chatMessagesLastDay(input.workspace.id)) > GUEST_CHAT_PER_DAY) {
     await db().delete(chatUsage).where(eq(chatUsage.id, reservation.id));
     return { ok: false, error: `This workspace has used its ${GUEST_CHAT_PER_DAY} test messages for today. The Run a tool form below still works, with no AI.` };
+  }
+  if (!input.workspace.isOwner && (await siteGuestAiUsesLastDay()) > SITE_GUEST_AI_PER_DAY) {
+    await db().delete(chatUsage).where(eq(chatUsage.id, reservation.id));
+    return { ok: false, error: "BYOMCP's shared AI allowance for today is used up. The Run a tool form below still works, with no AI." };
   }
 
   const system = [

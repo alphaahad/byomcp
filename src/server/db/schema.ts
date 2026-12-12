@@ -64,6 +64,14 @@ export const workspaces = pgTable(
     label: text("label").notNull(),
     isOwner: boolean("is_owner").notNull().default(false),
     passcodeHash: text("passcode_hash").unique(),
+    /** Self-serve accounts: lowercase, unique. Null for passcode-only workspaces. */
+    username: text("username").unique(),
+    /** scrypt hash ("scrypt$N$r$p$salt$hash"); never the password itself. */
+    passwordHash: text("password_hash"),
+    /** Sessions signed before this time are refused (set on password change or reset). */
+    sessionsValidAfter: timestamp("sessions_valid_after", { withTimezone: true }),
+    /** Keyed hash of the IP that created the account, for the sign-up rate limit. */
+    signupIpHash: text("signup_ip_hash"),
     lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),
     /** Where to email "a request is waiting for your approval". Optional. */
     notifyEmail: text("notify_email"),
@@ -73,9 +81,14 @@ export const workspaces = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    // Exactly one owner; every guest has a passcode.
+    // Exactly one owner; every guest can sign in somehow (a passcode or a username and password).
     uniqueIndex("workspaces_one_owner_uq").on(t.isOwner).where(sql`${t.isOwner}`),
-    check("workspaces_guest_has_passcode", sql`${t.isOwner} or ${t.passcodeHash} is not null`),
+    check(
+      "workspaces_guest_can_sign_in",
+      sql`${t.isOwner} or ${t.passcodeHash} is not null or (${t.username} is not null and ${t.passwordHash} is not null)`,
+    ),
+    check("workspaces_username_format", sql`${t.username} is null or ${t.username} ~ '^[a-z0-9][a-z0-9_-]{2,29}$'`),
+    index("workspaces_signup_ip_created_idx").on(t.signupIpHash, t.createdAt),
   ],
 );
 

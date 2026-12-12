@@ -184,6 +184,7 @@ async function main() {
   // 1. Sign in
   await goto(page, "/login");
   await caption(page, "intro");
+  await page.getByRole("button", { name: "Have a passcode instead?" }).click(); // the throwaway workspace opens with a passcode
   await page.fill('input[name="passcode"]', PASSCODE!);
   await page.click('button[type="submit"]');
   await page.waitForURL(`${BASE}/`);

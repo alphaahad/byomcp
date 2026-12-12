@@ -13,7 +13,7 @@ export default function WorkspacesPage() {
     <AppShell crumbs={[{ label: "Workspaces" }]}>
       <PageHeader
         title="Workspaces"
-        lead="Each passcode opens its own workspace: separate apps, approvals and activity. Only you see this page."
+        lead="Each account (or older passcode) has its own workspace: separate apps, approvals and activity. Only you see this page."
       />
       <Suspense fallback={<p className="text-ink-soft">Loading…</p>}>
         <WorkspaceTable />
@@ -32,7 +32,7 @@ async function WorkspaceTable() {
   return (
     <Window
       status={[
-        "Passcodes are stored only as hashes, so they can't be shown again",
+        "Passwords and passcodes are stored only as hashes, so they can't be shown again",
         `Guests get ${GUEST_AI_IMPORTS_PER_DAY} AI imports a day`,
       ]}
     >
@@ -57,6 +57,7 @@ async function WorkspaceTable() {
                 w={{
                   id: w.id,
                   label: w.label,
+                  username: w.username,
                   isOwner: w.isOwner,
                   revoked: !!w.revokedAt,
                   lastSignIn: w.lastSignInAt ? w.lastSignInAt.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "Never",

@@ -17,7 +17,7 @@ import { db } from "@/server/db";
 import { actions, approvals, connectorVersions, connectors, importJobs } from "@/server/db/schema";
 import { env } from "@/server/env";
 import { activeWorkspace, type Workspace } from "@/server/workspaces/workspaces";
-import { SESSION_COOKIE, verifySessionValue } from "./session";
+import { SESSION_COOKIE, readSessionValue } from "./session";
 
 const isUuid = (id: unknown): id is string => typeof id === "string" && z.uuid().safeParse(id).success;
 
@@ -26,8 +26,12 @@ export const currentWorkspace = cache(async (): Promise<Workspace | null> => {
   await connection(); // request-time only (reads the cookie and the clock)
   const { CREDENTIALS_ENCRYPTION_KEY, APP_PASSCODE } = env();
   const value = (await cookies()).get(SESSION_COOKIE)?.value;
-  const workspaceId = verifySessionValue(value, { encryptionKey: CREDENTIALS_ENCRYPTION_KEY, passcode: APP_PASSCODE });
-  return workspaceId ? activeWorkspace(workspaceId) : null;
+  const session = readSessionValue(value, { encryptionKey: CREDENTIALS_ENCRYPTION_KEY, passcode: APP_PASSCODE });
+  if (!session) return null;
+  const w = await activeWorkspace(session.workspaceId);
+  // A password change or reset signs out every session issued before it.
+  if (!w || (w.sessionsValidAfter && session.issuedAt < w.sessionsValidAfter.getTime())) return null;
+  return { id: w.id, label: w.label, isOwner: w.isOwner };
 });
 
 export async function requireWorkspace(): Promise<Workspace> {

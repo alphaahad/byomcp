@@ -1,9 +1,9 @@
 import "server-only";
 /**
- * Brute-force limits for the passcode sign-in. Failed attempts are counted per
+ * Brute-force limits for sign-in (username and password, or a passcode). Failed attempts are counted per
  * client (the IP is stored only as a keyed hash) and across all clients, so a
  * botnet spread over many IPs is slowed down too. Guest passcodes are 100-bit
- * random and can't be guessed anyway; this protects a person-chosen APP_PASSCODE.
+ * random and can't be guessed anyway; this protects person-chosen passwords.
  */
 import { createHmac } from "node:crypto";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
@@ -21,9 +21,12 @@ export function clientIp(headers: Headers): string {
   return (headers.get("x-real-ip") ?? headers.get("x-forwarded-for")?.split(",")[0] ?? "unknown").trim().slice(0, 64);
 }
 
-function ipHash(ip: string): string {
-  return createHmac("sha256", Buffer.from(env().CREDENTIALS_ENCRYPTION_KEY, "base64")).update(`login:${ip}`).digest("base64url");
+/** The IP as a keyed hash: rate limits can count it, but the IP itself is never stored. */
+export function keyedIpHash(scope: "login" | "signup", ip: string): string {
+  return createHmac("sha256", Buffer.from(env().CREDENTIALS_ENCRYPTION_KEY, "base64")).update(`${scope}:${ip}`).digest("base64url");
 }
+
+const ipHash = (ip: string) => keyedIpHash("login", ip);
 
 export async function loginBlocked(ip: string): Promise<boolean> {
   const since = new Date(Date.now() - LOGIN_WINDOW_MS);

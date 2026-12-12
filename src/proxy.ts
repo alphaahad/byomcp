@@ -1,5 +1,5 @@
 /**
- * Passcode gate for the whole app. Each passcode opens its own workspace; the
+ * Sign-in gate for the whole app. Each account (or legacy passcode) opens its own workspace; the
  * cookie names it. Revoked workspaces are refused server-side (guard.ts), since
  * the proxy doesn't read the database.
  * - Pages without a valid session redirect to /login.
@@ -32,7 +32,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Everything except: login page, MCP endpoint, public trimmed specs, Next internals and static files.
-    "/((?!login|api/mcp|specs/|_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|woff2?)$).*)",
+    // Everything except: sign-in and sign-up pages, MCP endpoint, public trimmed specs, Next internals and static files.
+    "/((?!login|signup|api/mcp|specs/|_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|woff2?)$).*)",
   ],
 };

@@ -2,11 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { renameWorkspaceAction, setRevokedAction } from "./actions";
+import { renameWorkspaceAction, resetPasswordAction, setRevokedAction } from "./actions";
 
 export type WorkspaceRowData = {
   id: string;
   label: string;
+  username: string | null;
   isOwner: boolean;
   revoked: boolean;
   lastSignIn: string;
@@ -23,6 +24,7 @@ export function WorkspaceRow({ w }: { w: WorkspaceRowData }) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [temp, setTemp] = useState<{ username: string; password: string } | null>(null);
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, after?: () => void) =>
     start(async () => {
@@ -59,6 +61,7 @@ export function WorkspaceRow({ w }: { w: WorkspaceRowData }) {
         ) : (
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="font-medium text-ink">{w.label}</span>
+            {w.username ? <span className="text-xs text-ink-soft">@{w.username}</span> : <span className="text-xs text-ink-soft">Passcode</span>}
             {w.isOwner && <span className="text-xs text-ink-soft">Owner (you)</span>}
             {w.revoked && <span className="text-xs text-alarm">Revoked</span>}
             <button type="button" className="text-sm text-signal hover:underline" onClick={() => setEditing(true)} aria-label={`Rename ${w.label}`}>
@@ -71,6 +74,13 @@ export function WorkspaceRow({ w }: { w: WorkspaceRowData }) {
             {error}
           </p>
         )}
+        {temp && (
+          <div role="status" className="mt-2 rounded-[var(--radius-sm)] border border-[var(--separator)] p-2 text-sm">
+            New one-time password for <strong>@{temp.username}</strong>, shown once:{" "}
+            <code className="font-mono select-all">{temp.password}</code>
+            <span className="block text-xs text-ink-soft">Send it to them privately. They&apos;re signed out everywhere and can change it on their Account page.</span>
+          </div>
+        )}
       </td>
       <td className="py-2.5 pr-3 align-top whitespace-nowrap">{w.lastSignIn}</td>
       <td className="py-2.5 pr-3 text-right align-top whitespace-nowrap tabular-nums">
@@ -80,7 +90,26 @@ export function WorkspaceRow({ w }: { w: WorkspaceRowData }) {
       <td className="py-2.5 pr-3 text-right align-top whitespace-nowrap tabular-nums">
         {w.aiImports} <span className="text-ink-soft">/ {w.chatMessages} · {w.aiCost}</span>
       </td>
-      <td className="py-2.5 text-right align-top">
+      <td className="py-2.5 text-right align-top whitespace-nowrap">
+        {!w.isOwner && w.username && !w.revoked && (
+          <button
+            type="button"
+            className="btn btn-sm mr-2"
+            disabled={pending}
+            onClick={() => {
+              if (window.confirm(`Reset the password for @${w.username}? Their current password stops working and they're signed out everywhere.`)) {
+                start(async () => {
+                  const r = await resetPasswordAction(w.id);
+                  if (!r.ok) return setError(r.error);
+                  setError(null);
+                  setTemp({ username: r.username, password: r.password });
+                });
+              }
+            }}
+          >
+            Reset password
+          </button>
+        )}
         {!w.isOwner &&
           (w.revoked ? (
             <button type="button" className="btn btn-sm" disabled={pending} onClick={() => run(() => setRevokedAction(w.id, false))}>
@@ -92,7 +121,7 @@ export function WorkspaceRow({ w }: { w: WorkspaceRowData }) {
               className="btn btn-sm text-alarm"
               disabled={pending}
               onClick={() => {
-                if (window.confirm(`Revoke "${w.label}"? Their passcode stops working and they're signed out now. Their apps stay, and you can restore it later.`)) {
+                if (window.confirm(`Revoke "${w.label}"? They can't sign in any more and they're signed out now. Their apps stay, and you can restore it later.`)) {
                   run(() => setRevokedAction(w.id, true));
                 }
               }}

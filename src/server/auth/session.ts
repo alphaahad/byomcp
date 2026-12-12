@@ -1,8 +1,10 @@
 /**
- * Passcode-gate session cookie. Stateless and signed, and names the workspace:
+ * Session cookie. Stateless and signed, and names the workspace:
  *   value = "v2.<workspaceId>.<expiresAtMs>.<base64url HMAC-SHA256>"
  * A revoked workspace is refused by the server (guard.ts checks the database);
- * the cookie alone only proves which workspace signed in, and when.
+ * the cookie alone only proves which workspace signed in, and when. A password
+ * change or reset sets workspaces.sessions_valid_after, and guard.ts then refuses
+ * any session issued before it, so old sessions everywhere are signed out.
  * The HMAC key is derived (HKDF) from CREDENTIALS_ENCRYPTION_KEY with the
  * passcode mixed into the salt, so changing APP_PASSCODE signs everyone out.
  *
@@ -33,8 +35,8 @@ export function createSessionValue(secrets: SessionSecrets, workspaceId: string,
   return `${payload}.${mac(payload, secrets).toString("base64url")}`;
 }
 
-/** The signed-in workspace id, or null if the cookie is missing, tampered with or expired. */
-export function verifySessionValue(value: string | undefined, secrets: SessionSecrets, now = Date.now()): string | null {
+/** The signed-in workspace and when the session was issued, or null if missing, tampered with or expired. */
+export function readSessionValue(value: string | undefined, secrets: SessionSecrets, now = Date.now()): { workspaceId: string; issuedAt: number } | null {
   if (!value) return null;
   const parts = value.split(".");
   if (parts.length !== 4 || parts[0] !== "v2" || !UUID.test(parts[1])) return null;
@@ -42,7 +44,13 @@ export function verifySessionValue(value: string | undefined, secrets: SessionSe
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) return null;
   const given = Buffer.from(parts[3], "base64url");
   const expected = mac(`${parts[0]}.${parts[1]}.${parts[2]}`, secrets);
-  return given.length === expected.length && timingSafeEqual(given, expected) ? parts[1] : null;
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  return { workspaceId: parts[1], issuedAt: expiresAt - SESSION_TTL_MS };
+}
+
+/** The signed-in workspace id, or null if the cookie is missing, tampered with or expired. */
+export function verifySessionValue(value: string | undefined, secrets: SessionSecrets, now = Date.now()): string | null {
+  return readSessionValue(value, secrets, now)?.workspaceId ?? null;
 }
 
 /** Guest passcodes are stored only as this hash. */

@@ -31,7 +31,7 @@ import {
 } from "./ai-extract";
 import { CHUNK_MAX_CHARS, DEFAULT_MAX_PAGES, HARD_MAX_PAGES, TOTAL_MAX_CHARS, chunkPages, selectCrawlLinks, type Chunk } from "./crawl";
 import { htmlToText } from "./html-to-text";
-import { GUEST_AI_IMPORTS_PER_DAY, GUEST_MAX_APPS, TOO_MANY_APPS, aiImportsLastDay, appCount } from "@/server/workspaces/workspaces";
+import { GUEST_AI_IMPORTS_PER_DAY, GUEST_MAX_APPS, SITE_AI_BUSY, SITE_GUEST_AI_PER_DAY, TOO_MANY_APPS, aiImportsLastDay, appCount, siteGuestAiUsesLastDay } from "@/server/workspaces/workspaces";
 import { slugify } from "./run-openapi-import";
 
 export const MAX_PASTED_CHARS = 200_000;
@@ -71,6 +71,7 @@ export async function startAiImport(input: { workspaceId: string; isOwner?: bool
       error: `This workspace has used its ${GUEST_AI_IMPORTS_PER_DAY} AI imports for today. OpenAPI files don't use AI, so a link to one still works; or try again tomorrow.`,
     };
   }
+  if (!input.isOwner && (await siteGuestAiUsesLastDay()) >= SITE_GUEST_AI_PER_DAY) return { ok: false, error: SITE_AI_BUSY };
   let llm;
   try {
     llm = getLlm(); // fail before creating anything if AI import isn't configured
@@ -134,6 +135,10 @@ export async function startAiImport(input: { workspaceId: string; isOwner?: bool
   if (!input.isOwner && (await aiImportsLastDay(input.workspaceId)) > GUEST_AI_IMPORTS_PER_DAY) {
     await d.delete(connectors).where(eq(connectors.id, connectorId));
     return { ok: false, error: `This workspace has used its ${GUEST_AI_IMPORTS_PER_DAY} AI imports for today. Try again tomorrow, or use a link to an OpenAPI file (no AI needed).` };
+  }
+  if (!input.isOwner && (await siteGuestAiUsesLastDay()) > SITE_GUEST_AI_PER_DAY) {
+    await d.delete(connectors).where(eq(connectors.id, connectorId));
+    return { ok: false, error: SITE_AI_BUSY };
   }
   return { ok: true, jobId };
 }

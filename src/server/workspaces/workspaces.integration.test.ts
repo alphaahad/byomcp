@@ -40,8 +40,8 @@ describe.skipIf(!enabled)("workspace isolation", () => {
     guestId = guest.id;
 
     // The passcode opens the guest workspace, not the owner's.
-    expect((await ws.workspaceForPasscode(code, "not-the-owner-passcode"))?.id).toBe(guest.id);
-    expect(await ws.workspaceForPasscode("byo-WRONG-WRONG-WRONG-WRONG", "not-the-owner-passcode")).toBeNull();
+    expect((await ws.workspaceForPasscode(code, "not-the-owner-passcode", false))?.id).toBe(guest.id);
+    expect(await ws.workspaceForPasscode("byo-WRONG-WRONG-WRONG-WRONG", "not-the-owner-passcode", false)).toBeNull();
 
     const imported = await runOpenApiImport({
       workspaceId: guest.id,
@@ -73,7 +73,7 @@ describe.skipIf(!enabled)("workspace isolation", () => {
 
     // Revoking stops the passcode and the session check; restoring brings both back.
     await ws.setWorkspaceRevoked(guest.id, true);
-    expect(await ws.workspaceForPasscode(code, "not-the-owner-passcode")).toBeNull();
+    expect(await ws.workspaceForPasscode(code, "not-the-owner-passcode", false)).toBeNull();
     expect(await ws.activeWorkspace(guest.id)).toBeNull();
     await ws.setWorkspaceRevoked(guest.id, false);
     expect((await ws.activeWorkspace(guest.id))?.label).toBe("Isolation test");
